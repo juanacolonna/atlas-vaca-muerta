@@ -789,6 +789,7 @@ dl.kv dd{margin:0;font-weight:500;min-width:0;overflow-wrap:anywhere}
     <button id="m-ductos" data-mode="ductos" aria-pressed="false" title="Bloques sin color, solo con los ductos">Solo ductos</button>
   </div>
   <button id="ductos" class="toggle" aria-pressed="false" title="Mostrar oleoductos y gasoductos"><span class="box" aria-hidden="true"></span>Ductos</button>
+  <button id="rigiov" class="toggle" aria-pressed="false" title="Marcar con borde los bloques con proyecto RIGI, sobre cualquier color"><span class="box" aria-hidden="true"></span>Bloques RIGI</button>
   <button id="nombres" class="toggle" aria-pressed="false" title="Mostrar nombres de los bloques"><span class="box" aria-hidden="true"></span>Nombres</button>
   <div class="exp"><button id="expbtn" class="toggle" aria-haspopup="true" aria-expanded="false">Exportar ▾</button>
     <div class="exp-menu" id="expmenu" hidden>
@@ -847,6 +848,10 @@ function mainWindow(p){let best=null,v=0;for(const [k,x] of Object.entries(p.ven
 function dealYear(name){const ds=dealsBy[name];if(!ds)return null;return Math.max(...ds.map(d=>+(d.fecha||'0').slice(0,4)))}
 const YEARCOL={2026:'#be123c',2025:'#ea580c',2024:'#ca8a04',2023:'#64748b'};
 let mode='ventana';
+let rigiOv=false;
+const topRigi=n=>{const rs=rigiBy[n];return rs?rs.map(r=>r.estado).sort((a,b)=>(RANK[b]||0)-(RANK[a]||0))[0]:null};
+function rigiFront(){if(!rigiOv||mode==='rigi')return;layer.eachLayer(l=>{if(topRigi(l.feature.properties.nombre))l.bringToFront()});if(selected)layer.eachLayer(l=>{if(l.feature.properties.nombre===selected)l.bringToFront()})}
+function setRigiOv(on){rigiOv=on;$('#rigiov').setAttribute('aria-pressed',on);$('#rigiov .box').textContent=on?'✓':'';layer.setStyle(style);rigiFront();drawLegend();try{localStorage.setItem('vm-rigiov',on?'1':'0')}catch(e){}}
 // filtro de la leyenda: claves ocultas en el modo actual
 let hide=new Set();
 function keyOf(p){const n=p.nombre;
@@ -863,6 +868,8 @@ function style(f){
   else if(mode==='deals'){const y=dealYear(n);if(y){fill=YEARCOL[Math.max(2023,Math.min(2026,y))];fo=.7}}
   {const k=keyOf(p);if(k&&hide.has(k))fo=0}
   const sel=n===selected;
+  const rs=rigiOv&&mode!=='rigi'&&topRigi(n);
+  if(rs&&!sel)return {color:stCol(rs),weight:2.6,opacity:1,fillColor:fill,fillOpacity:fo};
   return {color:sel?css('--ink'):css('--block-line'),weight:sel?3:.8,opacity:sel?1:.7,fillColor:fill,fillOpacity:fo};
 }
 const map=L.map('map',{zoomSnap:.25,attributionControl:false,preferCanvas:false});
@@ -951,7 +958,8 @@ function renderPNG(){
     if(s.stroke!==false&&s.weight>0){c.globalAlpha=s.opacity??1;c.strokeStyle=s.color;c.lineWidth=s.weight;c.setLineDash(s.dashArray?s.dashArray.split(/[ ,]+/).map(Number):[]);c.stroke()}c.globalAlpha=1;c.setLineDash([])};
   if(map.hasLayer(winLayer))winLayer.eachLayer(l=>polys(l.getLatLngs(),fillStroke({...l.options,stroke:false})));
   provLayer.eachLayer(l=>polys(l.getLatLngs(),fillStroke({...l.options,fill:false,fillOpacity:0})));
-  layer.eachLayer(l=>polys(l.getLatLngs(),fillStroke(l.options)));
+  {const ls=[];layer.eachLayer(l=>ls.push(l));const hi=l=>(l.feature.properties.nombre===selected?2:(rigiOv&&mode!=='rigi'&&topRigi(l.feature.properties.nombre))?1:0);
+   ls.sort((a,b)=>hi(a)-hi(b)).forEach(l=>polys(l.getLatLngs(),fillStroke(l.options)))}
   const lines=(lg)=>lg.eachLayer(l=>{const o=l.options;let ll=l.getLatLngs();const arr=Array.isArray(ll[0])?ll:[ll];
     arr.forEach(seg=>{c.beginPath();seg.forEach((pt,i)=>{const q=P(pt);i?c.lineTo(q.x,q.y):c.moveTo(q.x,q.y)});
       c.globalAlpha=o.opacity??1;c.strokeStyle=o.color;c.lineWidth=o.weight;c.lineCap='round';c.setLineDash(o.dashArray?o.dashArray.split(/[ ,]+/).map(Number):[]);c.stroke()});c.globalAlpha=1;c.setLineDash([])});
@@ -969,7 +977,8 @@ function renderPNG(){
     lg.querySelectorAll('h4,div,.muted').forEach(n=>{if(n.tagName==='DIV'&&n.querySelector('div')||n.classList.contains('hint'))return;const nr=n.getBoundingClientRect();const cy=nr.top-mr.top+nr.height/2;
       const sw=n.querySelector('.sw,.ln');let tx=nr.left-mr.left;
       if(sw){const sr=sw.getBoundingClientRect(),cs=getComputedStyle(sw),sx=sr.left-mr.left;
-        if(sw.classList.contains('sw')){c.fillStyle=cs.backgroundColor;c.fillRect(sx,sr.top-mr.top,sr.width,sr.height)}
+        if(sw.classList.contains('bx')){c.strokeStyle=cs.borderTopColor;c.lineWidth=2.5;c.strokeRect(sx+1.25,sr.top-mr.top+1.25,sr.width-2.5,sr.height-2.5)}
+        else if(sw.classList.contains('sw')){c.fillStyle=cs.backgroundColor;c.fillRect(sx,sr.top-mr.top,sr.width,sr.height)}
         else{c.strokeStyle=cs.borderTopColor;c.lineWidth=parseFloat(cs.borderTopWidth);c.setLineDash(cs.borderTopStyle==='dashed'?[5,3]:[]);c.beginPath();c.moveTo(sx,sr.top-mr.top+1);c.lineTo(sx+sr.width,sr.top-mr.top+1);c.stroke();c.setLineDash([])}
         tx=sr.right-mr.left+6}
       const cs=getComputedStyle(n);c.font=`${cs.fontWeight} ${cs.fontSize} ${css('--f-body')}`;c.fillStyle=cs.color;c.textAlign='left';c.textBaseline='middle';
@@ -982,7 +991,7 @@ function renderPNG(){
   c.restore();
   // título y fuente
   const modeName={ventana:'Ventana de fluidos',operador:'Operadores',rigi:'Proyectos RIGI',deals:'Última transacción',ductos:'Ductos'}[mode];
-  c.fillStyle=css('--ink');c.textBaseline='alphabetic';c.textAlign='left';c.font=`800 18px ${css('--f-display')}`;c.fillText('VACA MUERTA · '+modeName.toUpperCase()+(ductsOn&&mode!=='ductos'?' Y DUCTOS':''),12,24);
+  c.fillStyle=css('--ink');c.textBaseline='alphabetic';c.textAlign='left';c.font=`800 18px ${css('--f-display')}`;c.fillText('VACA MUERTA · '+modeName.toUpperCase()+(rigiOv&&mode!=='rigi'?' Y BLOQUES RIGI':'')+(ductsOn&&mode!=='ductos'?' Y DUCTOS':''),12,24);
   c.font=`12px ${css('--f-body')}`;c.fillStyle=css('--ink-2');c.fillText('Neuquén y Río Negro · actualizado '+fdate(DATA.updated),12,40);
   c.font=`10.5px ${css('--f-body')}`;c.fillText('Fuentes: DGRyP Neuquén (mapa de concesiones, nov-2025), documentos de las compañías, Secretaría de Energía, ENARGAS y prensa. Trazas RIGI nuevas: aproximadas.',12,TOP+H+14);
   return cv;}
@@ -1027,10 +1036,12 @@ function drawLegend(){
   else if(mode==='operador'){h='<h4>Operador</h4>'+topOps.map(o=>lgItem(hide,o,sw(opColor(o)),esc(o))).join('')+lgItem(hide,'Otros',sw(css('--w-negro')),'Otros')}
   else if(mode==='rigi'){h='<h4>Proyectos RIGI</h4>'+[['aprobado','--ok','Aprobado'],['presentado','--warn','Presentado'],['anunciado','--info','Anunciado']].map(([k,v,t])=>lgItem(hide,k,sw(css(v)),t)).join('')+'<div class="muted" style="margin-top:4px">Puntos y líneas punteadas: ductos, plantas y GNL</div>'}
   else if(mode==='deals'){h='<h4>Última transacción</h4>'+[2026,2025,2024,2023].map(y=>lgItem(hide,String(y),sw(YEARCOL[y]),y===2023?'2023 o antes':y)).join('')}
+  if(rigiOv&&mode!=='rigi'){const bx=c=>`<span class="sw bx" style="background:transparent;border:2.5px solid ${c}"></span>`;
+    h+=`<h4 style="margin-top:8px">Bloques RIGI (borde)</h4>`+[['aprobado','Aprobado'],['presentado','Presentado'],['anunciado','Anunciado']].map(([k,t])=>`<div>${bx(stCol(k))}${t}</div>`).join('')}
   const el=$('#legend');el.hidden=!h;if(!h){el.innerHTML='';return}
   el.innerHTML=h+lgReset(hide);wireLegend(el,hide,legendKeys(),applyFilter);
 }
-function setMode(m){if(m!==mode)hide.clear();mode=m;document.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===m));layer.setStyle(style);if(m==='ductos'&&!ductsOn)setDucts(true,false);
+function setMode(m){if(m!==mode)hide.clear();mode=m;document.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===m));layer.setStyle(style);rigiFront();if(m==='ductos'&&!ductsOn)setDucts(true,false);
   if(m==='ventana'){winLayer.addTo(map);winLayer.bringToBack()}else map.removeLayer(winLayer);drawLegend();
   if(m==='rigi'&&tab!=='bloque')setTab('rigi');if(m==='deals'&&tab!=='bloque')setTab('deals');
   try{localStorage.setItem('vm-mode',m)}catch(e){}}
@@ -1114,7 +1125,7 @@ ${rs.length?`<div class="sec" style="margin-top:12px"><h3>RIGI</h3></div>`+rs.ma
 ${ds.length?`<div class="sec" style="margin-top:12px"><h3>Transacciones</h3>${ds.map(d=>dealCard(d,false)).join('')}</div>`:''}
 ${i.confianza?`<p class="muted" style="font-size:11.5px;margin-top:14px">Confianza del dato: <span class="conf">${esc(i.confianza)}</span></p>`:''}${allSrcs([...(i.fuentes||[]),...rs.flatMap(r=>r.fuentes||[]),...ds.flatMap(d=>d.fuentes||[])])}`;
 }
-function select(name,fly){selected=name;layer.setStyle(style);if(selDuct){selDuct=null;netLayer.setStyle(netStyle);rigiLines.setStyle(f=>({weight:3.2}))}
+function select(name,fly){selected=name;layer.setStyle(style);rigiFront();if(selDuct){selDuct=null;netLayer.setStyle(netStyle);rigiLines.setStyle(f=>({weight:3.2}))}
   const ls=[];layer.eachLayer(l=>{if(l.feature.properties.nombre===name){ls.push(l);l.bringToFront()}});
   if(fly&&ls.length){const b=L.featureGroup(ls).getBounds();map.flyToBounds(b,{maxZoom:10,padding:[40,40]})}
   else if(fly&&rnMarkers[name]){map.flyTo(rnMarkers[name].getLatLng(),9)}
@@ -1134,6 +1145,8 @@ $('#upd').textContent=fdate(DATA.updated);$('#n-deals').textContent=DATA.deals.l
 let m0='ventana';try{m0=localStorage.getItem('vm-mode')||'ventana'}catch(e){}
 setMode(m0);render();
 let d0=false;try{d0=localStorage.getItem('vm-ducts')==='1'}catch(e){}setDucts(d0,false);
+$('#rigiov').onclick=()=>setRigiOv(!rigiOv);
+let r0=false;try{r0=localStorage.getItem('vm-rigiov')==='1'}catch(e){}if(r0)setRigiOv(true);
 let l0=false;try{l0=localStorage.getItem('vm-labels')==='1'}catch(e){}setLabels(l0);
 const h=location.hash.slice(1);if(h){const n=names.find(n=>DATA.blocks.features.find(f=>f.properties.nombre===n&&f.properties.id===h));if(n)select(n,true)}
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{layer.setStyle(style);drawLegend();netLayer.setStyle(netStyle);provLayer.setStyle(()=>({color:css('--prov')}));drawDuctLegend()});
